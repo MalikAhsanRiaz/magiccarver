@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magiccarver"
+version = "1.0.0"
+description = "Deleted file recovery by file-signature (magic bytes) carving — photos, videos, audio, documents and archives, with HTML/JSON forensic reports."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Malik Ahsan Riaz" }]
+keywords = ["digital-forensics", "file-carving", "data-recovery", "magic-bytes"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+
+[project.scripts]
+magiccarver = "carver:main"
+
+[project.urls]
+Homepage = "https://github.com/MalikAhsanRiaz/magiccarver"
+Portfolio = "https://malikahsanriaz.github.io"
+
+[tool.setuptools]
+py-modules = ["carver", "gui"]
