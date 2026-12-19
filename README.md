@@ -13,6 +13,12 @@ videos, documents, audio and archives by their headers/footers, checks
 that each recovered file is actually valid, and makes a report with
 offsets and SHA-256 hashes.
 
+## Screenshots
+
+![MagicCarver GUI](docs/gui.png)
+
+![MagicCarver terminal](docs/terminal.png)
+
 ## What it can recover
 
 | Type | Header | Footer |
@@ -70,21 +76,92 @@ recovery may not be possible. That's a real limit of carving, not a bug.
 
 ## Installation
 
-Only Python 3.9+ is needed, no extra libraries.
+MagicCarver needs only Python 3.9 or newer. There are no extra libraries
+to install.
 
 ### Windows
-1. Install Python from python.org and tick "Add Python to PATH".
-2. Click the green **Code** button on this page, then **Download ZIP**, and extract it.
-3. Open the folder, click the address bar, type `cmd` and press Enter.
-4. Run `python gui.py` or the commands above.
 
-### Kali / Linux
+1. Install Python from [python.org](https://www.python.org/downloads/).
+   During setup, tick **"Add Python to PATH"**.
+2. On this GitHub page, click the green **Code** button, then
+   **Download ZIP**.
+3. Extract the ZIP file.
+4. Open the extracted folder, click the address bar at the top, type
+   `cmd` and press Enter. A black window will open in that folder.
+5. Check Python is working:
+
+   ```bat
+   python --version
+   ```
+
+6. Run the GUI:
+
+   ```bat
+   python gui.py
+   ```
+
+   Or use the command line:
+
+   ```bat
+   python carver.py make-demo demo.img
+   python carver.py carve demo.img
+   ```
+
+### Kali Linux / Linux
+
+1. Open a terminal and clone the project:
+
+   ```bash
+   git clone https://github.com/MalikAhsanRiaz/magiccarver.git
+   cd magiccarver
+   ```
+
+2. Check Python:
+
+   ```bash
+   python3 --version
+   ```
+
+3. Run the demo and recover the files:
+
+   ```bash
+   python3 carver.py make-demo demo.img
+   python3 carver.py carve demo.img
+   ```
+
+4. For the GUI (needs a desktop session):
+
+   ```bash
+   python3 gui.py
+   ```
+
+5. Run the tests:
+
+   ```bash
+   python3 -m unittest discover tests
+   ```
+
+### Recovering from your own USB / memory card
+
+Make an image first, then carve the image. Never carve the original
+drive directly.
+
+On Kali/Linux:
+
 ```bash
-git clone https://github.com/MalikAhsanRiaz/magiccarver.git
-cd magiccarver
-python3 carver.py make-demo demo.img
-python3 carver.py carve demo.img
-python3 -m unittest discover tests
+lsblk
+sudo dd if=/dev/sdb of=disk.img bs=4M status=progress
+python3 carver.py carve disk.img -o recovered
+```
+
+Replace `/dev/sdb` with your device from `lsblk`. Be careful: picking
+the wrong device in `dd` can destroy data.
+
+On Windows, make the image with a tool like FTK Imager or HDD Raw Copy
+Tool, save it as `disk.img`, then run:
+
+```bat
+python carver.py carve disk.img -o recovered
 ```
 
 ## Notes
