@@ -2,8 +2,8 @@
 
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue) ![License](https://img.shields.io/badge/License-MIT-green) ![Tests](https://img.shields.io/badge/Tests-8%20passing-brightgreen)
 
-I made this tool for my Digital Forensics class presentation on deleted
-file recovery. The idea is simple: when you delete a file, the data is
+I made this tool while learning digital forensics and deleted file
+recovery. The idea is simple: when you delete a file, the data is
 still sitting on the disk. Only the pointer to it is removed. So if you
 scan the raw bytes and look for file signatures (magic bytes), you can
 carve the files back out.
@@ -94,8 +94,7 @@ python3 -m unittest discover tests
 - Some carved files can be false positives, that's why validation is included.
 - Only use this on your own devices or with permission.
 
-Made by Malik Ahsan Riaz (Group 6 leader), BS Cyber Security,
-The Islamia University of Bahawalpur.
+Made by Malik Ahsan Riaz.
 Portfolio: https://malikahsanriaz.github.io
 
 MIT License.
