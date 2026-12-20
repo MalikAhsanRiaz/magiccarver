@@ -80,8 +80,12 @@ class App(tk.Tk):
         if not src or not os.path.isfile(src):
             messagebox.showerror("MagicCarver", "Pehle disk image/file select karein.")
             return
-        with open(src, "rb") as fh:
-            image = fh.read()
+        try:
+            with open(src, "rb") as fh:
+                image = fh.read()
+        except OSError as exc:
+            messagebox.showerror("MagicCarver", f"File nahi khuli: {exc}")
+            return
         self.say(f"\nScanning {src} ({len(image):,} bytes)")
         self.say(f"SHA-256: {sha256(image)}")
         last = [-1]
@@ -90,8 +94,13 @@ class App(tk.Tk):
                 last[0] = pct
                 self.say(f"Scanning... {pct}%")
         found = carve(image, progress=progress if len(image) > 1024 * 1024 else None)
-        saved, duplicates = save_recovered(found, dst)
-        _, html_path = write_reports(found, src, image, dst)
+        try:
+            saved, duplicates = save_recovered(found, dst)
+            _, html_path = write_reports(found, src, image, dst)
+        except OSError as exc:
+            messagebox.showerror(
+                "MagicCarver", f"Recovered files save nahi huin: {exc}")
+            return
         for f in found:
             status = "VALID" if f["valid"] else "false positive?"
             if f.get("duplicate"):

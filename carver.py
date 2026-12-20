@@ -1,9 +1,9 @@
 """MagicCarver — deleted file recovery by file-signature (magic bytes) carving.
 
 Lab/forensics-education tool. It scans a disk image (or any binary file)
-for known file headers/footers and carves out the files in between —
-exactly the technique from the Digital Forensics presentation:
-delete removes the pointer, not the data.
+for known file headers/footers and carves out the files in between.
+Delete removes the pointer, not the data, so the bytes are usually
+still there until something overwrites them.
 
 Usage:
     python carver.py make-demo demo.img        # create a practice disk image
@@ -143,6 +143,21 @@ def identify(data: bytes):
         if data.startswith(header):
             return {"type": name, "extension": ext,
                     "magic": header.hex(" ").upper()}
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        brand = data[8:12]
+        ext = "mov" if brand.startswith(b"qt") else "mp4"
+        return {"type": "MP4/MOV video", "extension": ext,
+                "magic": data[4:12].hex(" ").upper()}
+    if len(data) >= 12 and data[:4] == b"RIFF":
+        kind = {b"WEBP": ("WebP image", "webp"), b"WAVE": ("WAV audio", "wav"),
+                b"AVI ": ("AVI video", "avi")}.get(data[8:12])
+        if kind:
+            return {"type": kind[0], "extension": kind[1],
+                    "magic": data[:4].hex(" ").upper() + " .. .. .. .. "
+                             + data[8:12].decode("ascii", "replace")}
+    if len(data) >= 2 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0:
+        return {"type": "MP3 audio (frame sync)", "extension": "mp3",
+                "magic": data[:2].hex(" ").upper()}
     if data.startswith(b"MZ"):
         return {"type": "Windows EXE", "extension": "exe", "magic": "4D 5A"}
     return {"type": "Unknown", "extension": None,
@@ -175,11 +190,108 @@ def validate(ext: str, data: bytes) -> bool:
             return data.startswith(b"%PDF") and b"%%EOF" in data[-32:]
         if ext == "gif":
             return data[:4] == b"GIF8" and data[-2:] == b"\x00;"
-        if ext in ("mp4", "mov", "webp", "wav", "avi", "mp3", "bmp", "rar", "7z"):
+        if ext == "bmp":
+            return _bmp_size(data, 0) == len(data)
+        if ext == "rar":
+            return _rar_size(data, 0) == len(data)
+        if ext == "7z":
+            return _7z_size(data, 0) == len(data)
+        if ext in ("mp4", "mov", "webp", "wav", "avi", "mp3"):
             return len(data) > 16
     except Exception:
         return False
     return False
+
+
+def _bmp_size(image, start):
+    """Total BMP size from its header, or None if it does not look real.
+
+    'BM' alone is only two bytes, so random data matches it constantly.
+    The reserved bytes must be zero and the declared size must fit.
+    """
+    if start + 18 > len(image) or image[start + 6:start + 10] != b"\x00" * 4:
+        return None
+    size = struct.unpack("<I", image[start + 2:start + 6])[0]
+    dib = struct.unpack("<I", image[start + 14:start + 18])[0]
+    if size < 26 or dib not in (12, 16, 40, 52, 56, 108, 124):
+        return None
+    if start + size > len(image):
+        return None
+    return size
+
+
+def _7z_size(image, start):
+    """Total 7z size: 32-byte signature header + next header offset/size."""
+    if start + 32 > len(image):
+        return None
+    next_off, next_size = struct.unpack("<QQ", image[start + 12:start + 28])
+    total = 32 + next_off + next_size
+    if total < 32 or start + total > len(image):
+        return None
+    return total
+
+
+def _rar_vint(image, pos):
+    value = shift = 0
+    while pos < len(image) and shift < 64:
+        byte = image[pos]
+        pos += 1
+        value |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return value, pos
+        shift += 7
+    return None, pos
+
+
+def _rar_size(image, start):
+    """Walk RAR4/RAR5 blocks to the end-of-archive block; None if broken."""
+    if image[start:start + 8] == b"Rar!\x1a\x07\x01\x00":  # RAR5
+        pos = start + 8
+        while pos + 5 <= len(image):
+            header_size, p = _rar_vint(image, pos + 4)  # skip header CRC
+            if header_size is None or header_size < 2:
+                return None
+            header_at = p  # header_size counts from here to header end
+            block_type, p = _rar_vint(image, p)
+            flags, p = _rar_vint(image, p)
+            if block_type is None or flags is None:
+                return None
+            data_size = 0
+            if flags & 0x0001:  # extra area size comes first
+                _, p = _rar_vint(image, p)
+            if flags & 0x0002:  # data area present
+                data_size, p = _rar_vint(image, p)
+                if data_size is None:
+                    return None
+            end = header_at + header_size + data_size
+            if end > len(image) or end <= pos:
+                return None
+            pos = end
+            if block_type == 5:  # end of archive
+                return pos - start
+        return None
+    if image[start:start + 7] == b"Rar!\x1a\x07\x00":  # RAR4
+        pos = start + 7
+        while pos + 7 <= len(image):
+            block_type = image[pos + 2]
+            flags, head_size = struct.unpack("<HH", image[pos + 3:pos + 7])
+            if head_size < 7:
+                return None
+            add_size = 0
+            if flags & 0x8000:
+                if pos + 11 > len(image):
+                    return None
+                add_size = struct.unpack("<I", image[pos + 7:pos + 11])[0]
+            end = pos + head_size + add_size
+            if end > len(image) or end <= pos:
+                return None
+            pos = end
+            if block_type == 0x7B:  # end of archive
+                return pos - start
+        return None
+    return None
+
+
 
 
 def carve(image: bytes, max_size: int = 10 * 1024 * 1024, progress=None):
@@ -218,11 +330,24 @@ def carve(image: bytes, max_size: int = 10 * 1024 * 1024, progress=None):
                 if fpos == -1 or fpos - start > max_size:
                     continue
                 end = fpos + len(footer)
-                # PDF/ZIP footers may have trailing bytes; keep it simple
                 if ext == "zip":
-                    end = fpos + 22  # end-of-central-directory record
+                    # end-of-central-directory record + optional comment
+                    if fpos + 22 > len(image):
+                        continue
+                    comment = struct.unpack(
+                        "<H", image[fpos + 20:fpos + 22])[0]
+                    end = fpos + 22 + comment
+                    if end - start > max_size or end > len(image):
+                        continue
             else:
-                end = min(len(image), start + max_size)
+                # No footer: size must come from the file structure.
+                # (Carving to end-of-image here used to save huge bogus
+                # BMP/RAR/7z files from random 'BM' bytes in noise.)
+                size = {"bmp": _bmp_size, "rar": _rar_size,
+                        "7z": _7z_size}.get(ext, lambda *_: None)(image, start)
+                if not size or size > max_size:
+                    continue
+                end = start + size
             data = image[start:end]
             if len(data) < len(header) + 4:
                 continue
@@ -448,10 +573,16 @@ def _png(width=8, height=8, rgb=(193, 18, 31)):
 
 
 def _jpeg():
-    # Minimal valid JFIF: SOI + APP0 + comment + EOI (structure demo)
-    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
-    comment = b"\xff\xfe" + struct.pack(">H", 22) + b"MagicCarver demo photo!"
-    return b"\xff\xd8" + app0 + comment + b"\xff\xd9"
+    # A real 1x1 JPEG, so the recovered demo photo actually opens and
+    # shows as a thumbnail in the HTML report.
+    return base64.b64decode(
+        "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////"
+        "////////////////////////////////////////////////////////////"
+        "2wBDAf//////////////////////////////////////////////////////"
+        "////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QA"
+        "FAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAU"
+        "AQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwD"
+        "AQACEQMRAD8AvwH/2Q==")
 
 
 def _pdf():
@@ -468,8 +599,11 @@ def _gif():
 def _zip():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("secret.txt", "Recovered by MagicCarver! Delete removes "
-                                 "the pointer, not the data.")
+        # Fixed date so the demo image (and its SHA-256) is the same
+        # every run, instead of changing with the clock.
+        info = zipfile.ZipInfo("secret.txt", date_time=(2026, 1, 1, 0, 0, 0))
+        z.writestr(info, "Recovered by MagicCarver! Delete removes "
+                         "the pointer, not the data.")
     return buf.getvalue()
 
 
@@ -478,8 +612,10 @@ def make_demo(path: str, seed: int = 42):
     rng = random.Random(seed)
     mp4 = (struct.pack(">I", 24) + b"ftypisom" + struct.pack(">I", 512)
            + b"isomiso2" + struct.pack(">I", 16) + b"mdat" + b"\x00" * 8)
-    webp_body = b"WEBP" + b"VP8 " + struct.pack("<I", 4) + b"\x00" * 4
-    webp = b"RIFF" + struct.pack("<I", len(webp_body)) + webp_body
+    # A real 16x16 WebP for the same reason as the JPEG above.
+    webp = base64.b64decode(
+        "UklGRjoAAABXRUJQVlA4IC4AAACQAQCdASoQABAAAUAmJaACdLoAA5gA/"
+        "vSIh90bF1tLn/72C/92C/92C/1sAAAA")
     mp3 = b"ID3" + b"\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb" + b"\x00" * 415
     files = [("photo.jpg", _jpeg()), ("evidence.png", _png()),
              ("report.pdf", _pdf()), ("animation.gif", _gif()),
@@ -510,6 +646,8 @@ def main(argv=None):
     p = sub.add_parser("make-demo"); p.add_argument("image")
     p = sub.add_parser("carve"); p.add_argument("image")
     p.add_argument("-o", "--output", default="output")
+    p.add_argument("--max-size", type=int, default=10,
+                   help="largest file to carve, in MB (default 10)")
     p = sub.add_parser("identify"); p.add_argument("file")
     args = ap.parse_args(argv)
 
@@ -522,21 +660,31 @@ def main(argv=None):
         return 0
 
     if args.cmd == "identify":
-        with open(args.file, "rb") as fh:
+        try:
+            fh = open(args.file, "rb")
+        except OSError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        with fh:
             data = fh.read(64)
         info = identify(data)
         print(f"{args.file}: {info['type']}  (magic bytes: {info['magic']})")
         return 0
 
-    with open(args.image, "rb") as fh:
-        image = fh.read()
+    try:
+        with open(args.image, "rb") as fh:
+            image = fh.read()
+    except OSError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     print(f"Image: {args.image} ({len(image):,} bytes)")
     print(f"SHA-256: {sha256(image)}")
     progress = None
     if len(image) > 1024 * 1024:  # only narrate scans worth waiting for
         def progress(pct):
             print(f"\rScanning... {pct}%", end="", flush=True)
-    found = carve(image, progress=progress)
+    found = carve(image, max_size=args.max_size * 1024 * 1024,
+                  progress=progress)
     if progress:
         print()
     saved, duplicates = save_recovered(found, args.output)

@@ -1,6 +1,6 @@
 # MagicCarver
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue) ![License](https://img.shields.io/badge/License-MIT-green) ![Tests](https://img.shields.io/badge/Tests-8%20passing-brightgreen)
+![Python](https://img.shields.io/badge/Python-3.9%2B-blue) ![License](https://img.shields.io/badge/License-MIT-green) ![Tests](https://img.shields.io/badge/Tests-11%20passing-brightgreen)
 
 I made this tool while learning digital forensics and deleted file
 recovery. The idea is simple: when you delete a file, the data is
@@ -31,7 +31,9 @@ offsets and SHA-256 hashes.
 | MP4 / MOV | `ftyp` box | sized from boxes |
 | WebP / WAV / AVI | `RIFF` | sized from RIFF header |
 | MP3 | `ID3` | tag + frames |
-| RAR / 7z / BMP | `Rar!` / `7z` / `BM` | from structure |
+| RAR (v4/v5) | `Rar!` | block walk to end-of-archive |
+| 7z | `7z` | size in signature header |
+| BMP | `BM` | size in header (reserved bytes checked) |
 
 ## GUI (easy way)
 
@@ -61,6 +63,14 @@ python carver.py identify mystery.bin
 On the demo image it recovers all 8 files. After carving you also get
 `report.html` and `report.json` in the output folder. The HTML report
 shows thumbnails of recovered photos, offsets, sizes and hashes.
+
+The demo files are small practice samples. The photo, PNG, GIF, WebP
+and ZIP open normally; the MP4, MP3 and PDF are minimal structure
+samples for carving practice, not playable media.
+
+Files bigger than 10 MB are skipped by default. Raise the limit if
+you need to, for example `python carver.py carve disk.img --max-size 200`
+(limit in MB).
 
 ## Recovering from a real USB / card
 
@@ -163,6 +173,17 @@ Tool, save it as `disk.img`, then run:
 ```bat
 python carver.py carve disk.img -o recovered
 ```
+
+## Honest limits
+
+- The whole image is loaded into memory, so a very large image needs
+  a lot of RAM. This is a learning/practice tool, not a replacement
+  for PhotoRec or Autopsy on a full hard drive.
+- Carving only finds files that are stored in one piece. A fragmented
+  file, or one that was partly overwritten, will not come back whole.
+- Validation is strong for PNG (chunk CRCs) and ZIP (archive test).
+  For MP4/RIFF/MP3 it is structural only, so check those files
+  yourself before trusting them.
 
 ## Notes
 
