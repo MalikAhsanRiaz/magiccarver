@@ -1,5 +1,8 @@
+import io
 import os
+import struct
 import sys
+import zipfile
 import tempfile
 import unittest
 
@@ -115,6 +118,53 @@ class TestMagicCarver(unittest.TestCase):
                 + app1 + b"\xff\xd9")
         self.assertEqual(exif_datetime(jpeg), "2026:12:20 02:09:05")
         self.assertIsNone(exif_datetime(b"not a jpeg"))
+
+    def test_bmp_rar_7z_sized_from_structure(self):
+        bmp = b"BM" + struct.pack("<IHHI", 54, 0, 0, 54) \
+            + struct.pack("<I", 40) + b"\x00" * 36
+        self.assertEqual(len(bmp), 54)
+        # RAR5: main header block, then end-of-archive block
+        rar5 = (b"Rar!\x1a\x07\x01\x00"
+                + b"\x00" * 4 + bytes([2, 1, 0])    # crc, size, type, flags
+                + b"\x00" * 4 + bytes([2, 5, 0]))
+        # RAR4: main header, then end-of-archive header
+        rar4 = (b"Rar!\x1a\x07\x00"
+                + b"\x00\x00\x73\x00\x00\x07\x00"
+                + b"\x00\x00\x7b\x00\x00\x07\x00")
+        seven = (b"7z\xbc\xaf\x27\x1c" + b"\x00" * 26 + b"0123456789")
+        # fix the 7z next-header fields: offset 0, size 10
+        seven = seven[:12] + struct.pack("<QQ", 0, 10) + seven[28:]
+        for blob, ext in [(bmp, "bmp"), (rar5, "rar"), (rar4, "rar"),
+                          (seven, "7z")]:
+            found = [f for f in carve(b"\x00" * 64 + blob + b"Z" * 999)
+                     if f["extension"] == ext]
+            self.assertEqual(len(found), 1, ext)
+            self.assertEqual(found[0]["size"], len(blob), ext)
+            self.assertTrue(found[0]["valid"], ext)
+
+    def test_random_noise_makes_no_bogus_bmp(self):
+        import random
+        rng = random.Random(1)
+        noise = bytes(rng.randrange(256) for _ in range(200_000))
+        bogus = [f for f in carve(noise) if f["valid"]]
+        self.assertEqual(bogus, [])
+
+    def test_zip_comment_and_identify_structured(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("a.txt", "hi")
+            z.comment = b"hello comment"
+        blob = buf.getvalue()
+        found = [f for f in carve(b"\x00" * 10 + blob + b"\x00" * 10)
+                 if f["extension"] == "zip"]
+        self.assertEqual(found[0]["size"], len(blob))
+        self.assertTrue(found[0]["valid"])
+        self.assertEqual(
+            identify(b"\x00\x00\x00\x18ftypisom....")["extension"], "mp4")
+        self.assertEqual(
+            identify(b"RIFF\x10\x00\x00\x00WEBP....")["extension"], "webp")
+        self.assertEqual(
+            identify(b"RIFF\x10\x00\x00\x00WAVE....")["extension"], "wav")
 
 
 if __name__ == "__main__":
